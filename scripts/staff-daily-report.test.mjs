@@ -1,0 +1,24 @@
+import {createRequire} from 'node:module';import {fileURLToPath} from 'node:url';
+const require=createRequire(import.meta.url),{test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),Module=require('node:module'),ts=require('typescript'),repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
+const original=Module._load;Module._load=function(name,parent,main){if(name==='server-only')return {};return original.call(this,name,parent,main);};
+const {staffDailyEvidence}=require(path.join(repo,'src/lib/staff-daily-evidence.ts')),{sendMaeilNotice}=require(path.join(repo,'src/lib/maeil-slack-relay.ts'));Module._load=original;
+test('speaking daily records use the first submission, exclude evaluation-only changes and isolate students',()=>{
+ const students=[{id:'s',hr_student_id:'1',approved_at:'2026-11-01T00:00Z'}],tasks=[{id:'a',title:'A',created_at:'2026-11-20T00:00Z',due_date:'2026-11-28'},{id:'b',title:'B',created_at:'2026-11-20T00:00Z',due_date:'2026-11-28'}];
+ const subs=[{id:'x',assignment_id:'a',student_id:'s',status:'evaluated',overall_score:90,created_at:'2026-11-28T06:00Z',updated_at:'2026-11-28T06:10Z'},
+ {id:'y',assignment_id:'b',student_id:'s',status:'evaluated',overall_score:80,created_at:'2026-11-27T06:00Z',updated_at:'2026-11-29T01:00Z'},
+ {id:'z',assignment_id:'b',student_id:'foreign',status:'evaluated',overall_score:100,created_at:'2026-11-29T01:00Z',updated_at:'2026-11-29T01:05Z'},
+ {id:'retry',assignment_id:'b',student_id:'s',status:'evaluated',overall_score:95,created_at:'2026-11-29T02:00Z',updated_at:'2026-11-29T02:05Z'}];
+ const [s]=staffDailyEvidence(students,tasks,subs,'2026-11-29T06:00:00.000Z');assert.equal(s.assigned,2);assert.equal(s.finished,2);assert.deepEqual(s.activity,[{id:'a',title:'A',score:90}]);
+ assert.equal(staffDailyEvidence(students,tasks,subs,'2026-11-30T06:00:00.000Z')[0].activity.length,0);
+});
+test('all notice writes use the signed Maeil relay and fail closed without configuration',async()=>{
+ const old=global.fetch,key=process.env.MAEIL_SLACK_RELAY_SECRET;let calls=[];
+ try{delete process.env.MAEIL_SLACK_RELAY_SECRET;await assert.rejects(sendMaeilNotice('UTEACHER','test'),/NOT_CONFIGURED/);
+ process.env.MAEIL_SLACK_RELAY_SECRET='fixture-secret';global.fetch=async(url,options)=>{calls.push({url,options});return Response.json({ok:true});};
+ await sendMaeilNotice('UTEACHER','test');assert.equal(calls.length,1);assert.equal(calls[0].url,'https://voca.yussam.com/api/internal/speaking-staff-notice');assert.match(calls[0].options.headers['x-maeil-signature'],/^[a-f0-9]{64}$/);assert.equal(JSON.parse(calls[0].options.body).userId,'UTEACHER');
+ global.fetch=async()=>Response.json({ok:false},{status:503});await assert.rejects(sendMaeilNotice('UTEACHER','test'),/UNCONFIRMED/);
+ const source=fs.readFileSync(path.join(repo,'src/lib/slack.ts'),'utf8');assert.ok(!/chat\.postMessage|files\.completeUploadExternal|SLACK_WEBHOOK_URL/.test(source));
+ assert.ok(!JSON.parse(fs.readFileSync(path.join(repo,'vercel.json'),'utf8')).crons.some(c=>c.path==='/api/cron/daily-summary'));
+ }finally{global.fetch=old;if(key===undefined)delete process.env.MAEIL_SLACK_RELAY_SECRET;else process.env.MAEIL_SLACK_RELAY_SECRET=key;}
+});

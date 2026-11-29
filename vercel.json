@@ -1,5 +1,7 @@
 {
-  "regions": ["icn1"],
+  "regions": [
+    "icn1"
+  ],
   "crons": [
     {
       "path": "/api/cron/rescue",
@@ -8,10 +10,6 @@
     {
       "path": "/api/cron/cleanup",
       "schedule": "0 3 * * *"
-    },
-    {
-      "path": "/api/cron/daily-summary",
-      "schedule": "0 13 * * *"
     },
     {
       "path": "/api/cron/hr-sync",

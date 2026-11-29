@@ -39,6 +39,7 @@ export async function sendWeeklySummary(offset = 1): Promise<SendResult> {
   }
 
   let fellBackTo = renderError;
+  let sentTo = 0;
   for (const email of emails) {
     if (png) {
       const r = await notifyTeacherImage(email, png, {
@@ -48,15 +49,16 @@ export async function sendWeeklySummary(offset = 1): Promise<SendResult> {
         fallbackText: text,
       });
       if (r.fellBackTo) fellBackTo = r.fellBackTo;
+      if (r.ok) sentTo++;
     } else {
       // 그림을 못 만들었으면 글로
       const { notifyTeacher } = await import("./slack");
-      await notifyTeacher(email, text);
+      if (await notifyTeacher(email, text)) sentTo++;
     }
   }
 
   return {
-    sentTo: emails.length,
+    sentTo,
     range: summary.range,
     classes: summary.classes.length,
     fellBackTo,

@@ -553,12 +553,15 @@ export async function sendWeeklyReportNow() {
     );
   }
 
-  let note = "";
+  let note = "", sentCount = 0;
   try {
     const r = await sendWeeklySummary(1);
+    sentCount = r.sentTo;
+    if (r.alreadySent) note += ` · 이미 발송 ${r.alreadySent}명은 중복 제외`;
+    if (r.deferred) note += ` · 확인 대기 ${r.deferred}명`;
     // 그림이 아니라 글로 나갔으면 왜 그런지 알려 준다. 그러지 않으면
     // '보냈다' 는 말만 보고 그림이 간 줄로 안다.
-    if (r.fellBackTo) note = ` — 그림 대신 글로 보냈어요 (${r.fellBackTo})`;
+    if (r.fellBackTo) note += ` — 그림 대신 글로 보냈어요 (${r.fellBackTo})`;
   } catch (e) {
     console.error("[주간요약] 수동 발송 실패:", e);
     redirect(
@@ -569,7 +572,7 @@ export async function sendWeeklyReportNow() {
 
   redirect(
     "/admin/settings?saved=" +
-      encodeURIComponent(`sent:${emails.length}${note}`),
+      encodeURIComponent(`sent:${sentCount}${note}`),
   );
 }
 

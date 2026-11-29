@@ -3,6 +3,16 @@ const require=createRequire(import.meta.url),{test}=require('node:test'),assert=
 require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
 const original=Module._load;Module._load=function(name,parent,main){if(name==='server-only')return {};return original.call(this,name,parent,main);};
 const {staffDailyEvidence}=require(path.join(repo,'src/lib/staff-daily-evidence.ts')),{sendMaeilNotice,sendMaeilReportImage}=require(path.join(repo,'src/lib/maeil-slack-relay.ts')),{notifyTeacherImage}=require(path.join(repo,'src/lib/slack.ts'));Module._load=original;
+const {staffWeeklyEvidence}=require(path.join(repo,'src/lib/staff-weekly-evidence.ts'));
+test('weekly speaking preserves duration and ignores duplicate/regraded submissions outside Monday-Sunday',()=>{
+ const students=[{id:'s',hr_student_id:'card',approved_at:'2026-11-01T00:00Z'}];
+ const assignments=['a','b','c','d'].map(id=>({id,title:id,created_at:'2026-11-23T00:00Z',due_date:'2026-11-28'}));
+ const submission=(id,assignment_id,created_at,score=80)=>({id,assignment_id,student_id:'s',status:'evaluated',overall_score:score,audio_seconds:75,created_at,updated_at:created_at});
+ const subs=[submission('a','a','2026-11-22T15:00Z'),submission('retry','a','2026-11-26T00:00Z',100),submission('b','b','2026-11-29T14:59:59Z'),submission('c','c','2026-11-29T15:00Z'),submission('old','d','2026-11-22T14:59:59Z'),submission('retryd','d','2026-11-26T00:00Z')];
+ const [s]=staffWeeklyEvidence(students,assignments,subs,'2026-11-23','2026-11-30');
+ assert.deepEqual(s.activity.map(a=>a.id),['a','b']);assert.equal(s.activity[0].score,80);assert.equal(s.activity[0].seconds,75);assert.equal(s.finished,3);assert.equal(s.assigned,4);
+ const config=JSON.parse(fs.readFileSync(path.join(repo,'vercel.json'),'utf8'));assert.ok(!config.crons.some(c=>c.path==='/api/cron/weekly-summary'));
+});
 test('speaking daily records use the first submission, exclude evaluation-only changes and isolate students',()=>{
  const students=[{id:'s',hr_student_id:'1',approved_at:'2026-11-01T00:00Z'}],tasks=[{id:'a',title:'A',created_at:'2026-11-20T00:00Z',due_date:'2026-11-28'},{id:'b',title:'B',created_at:'2026-11-20T00:00Z',due_date:'2026-11-28'}];
  const subs=[{id:'x',assignment_id:'a',student_id:'s',status:'evaluated',overall_score:90,created_at:'2026-11-28T06:00Z',updated_at:'2026-11-28T06:10Z'},

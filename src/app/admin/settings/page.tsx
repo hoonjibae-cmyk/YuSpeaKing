@@ -143,18 +143,19 @@ export default async function AdminSettingsPage({
 
       {/* 주간 운영 요약 */}
       <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
-        <h2 className="font-semibold">주간 운영 요약 (슬랙)</h2>
+        <h2 className="font-semibold">매일러닝 주간 통합 리포트 (슬랙)</h2>
         <p className="mt-1 text-xs text-slate-500">
           매주 <b>월요일 낮 12시</b>에 지난주(월~일) 요약을 슬랙 DM 으로
-          보냅니다. 반별 과제 수·제출율·평균 점수·평균 녹음 시간과, 한 건도
-          제출하지 않은 학생 명단이 들어갑니다.
+          보냅니다. 유스피킹·하루보카·하루리뷰의 반별 완료 인원·평균 점수와 완료 기록이 없는 학생 명단이 들어갑니다.
+          계정이 발급된 활성 학생이 있는 담당 강사는 본인 반 리포트를 자동으로 받습니다.
+          아래 지정 수신자는 전체 반 리포트를 받으며, 담당 강사와 겹치면 한 번만 보냅니다.
         </p>
 
         <form action={saveWeeklyReportEmails} className="mt-3">
           {slackMembers ? (
             <>
               <label className="text-xs font-medium text-slate-500">
-                받는 사람 고르기 (슬랙 워크스페이스 멤버 {slackMembers.length}
+                전체 반 리포트 수신자 (슬랙 워크스페이스 멤버 {slackMembers.length}
                 명)
               </label>
               <div className="mt-1 max-h-64 overflow-y-auto rounded-lg border border-slate-300">
@@ -219,8 +220,8 @@ export default async function AdminSettingsPage({
             </SubmitButton>
             <span className="text-xs text-slate-400">
               {weeklyEmails.length
-                ? `지금 ${weeklyEmails.length}명에게 갑니다`
-                : "비어 있으면 아무에게도 보내지 않아요"}
+                ? `전체 반 리포트 ${weeklyEmails.length}명 · 담당 강사는 자동 포함`
+                : "전체 반 수신자 없음 · 담당 강사별 발송은 유지됩니다"}
             </span>
           </div>
         </form>
@@ -246,7 +247,7 @@ export default async function AdminSettingsPage({
           >
             <ConfirmSubmitButton
               message={
-                "지난주 요약을 지금 보낼까요?\n\n지정된 분들께 실제로 발송됩니다."
+                "지난주 통합 리포트를 지정 수신자에게 보낼까요?\n\n담당 강사 전체에게 즉시 보내지는 않습니다. 같은 주에 이미 발송된 수신자는 제외합니다."
               }
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100"
             >

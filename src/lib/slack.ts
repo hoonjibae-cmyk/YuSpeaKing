@@ -9,6 +9,7 @@ async function recipientId(email:string|null|undefined):Promise<string>{
  const data=await r.json();if(!r.ok||!data.ok||!data.user?.id||data.user.deleted||data.user.is_bot)throw Error('RECIPIENT_UNAVAILABLE');
  return data.user.id;
 }
+export const slackRecipientId=recipientId;
 export async function notifyTeacher(email:string|null|undefined,text:string):Promise<boolean>{
  try{
   await sendMaeilNotice(await recipientId(email),text);return true;

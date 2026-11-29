@@ -1,66 +1,12 @@
-import "server-only";
-import { notifyTeacherImage } from "./slack";
-import { appOrigin } from "./app-url";
-import { getWeeklyReportEmails } from "./settings";
-import { formatWeeklySlack, gatherWeekly } from "./weekly";
-import { renderWeeklyImage } from "./weekly-image";
-
-// 주간 요약 발송. 크론과 운영자의 [지금 보내 보기] 가 같은 길을 쓴다.
-//
-// 그림이 본문이고, 생성·공유 전 업로드 실패만 글로 대체한다.
-// 공유 결과가 불확실한 경우에는 중복 발송하지 않는다.
-
-export interface SendResult {
-  sentTo: number;
-  range: string;
-  classes: number;
-  /** 그림 대신 글로 나간 이유 (정상이면 없음) */
-  fellBackTo?: string;
+import 'server-only';
+import {kstWeekWindow} from './date';
+import {weeklySignature} from './maeil-weekly-auth';
+export interface SendResult{sentTo:number;alreadySent?:number;deferred?:number;range:string;classes:number;fellBackTo?:string}
+export function weeklyFrom(offset=1){const {startUtc}=kstWeekWindow(offset);return new Date(Date.parse(startUtc)+9*3600000).toISOString().slice(0,10);}
+export async function requestMaeilWeekly(action:'preview'|'send-management',offset=1,page=0){
+ const raw=JSON.stringify({action,from:weeklyFrom(offset),page,at:Date.now()});
+ const response=await fetch('https://voca.yussam.com/api/internal/maeil-weekly-report',{method:'POST',headers:{'Content-Type':'application/json','x-maeil-signature':weeklySignature(raw)},body:raw,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(270000)});
+ if(!response.ok)throw Error('통합 주간 리포트 준비를 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.');return response;
 }
-
-export async function sendWeeklySummary(offset = 1): Promise<SendResult> {
-  const emails = await getWeeklyReportEmails();
-  const summary = await gatherWeekly(offset);
-  const origin = appOrigin();
-  const link = origin ? `\n👉 유스피킹 운영현황: ${origin}/admin` : "";
-  const text = formatWeeklySlack(summary) + link;
-
-  if (emails.length === 0) {
-    return { sentTo: 0, range: summary.range, classes: summary.classes.length };
-  }
-
-  let png: ArrayBuffer | null = null;
-  let renderError: string | undefined;
-  try {
-    png = await renderWeeklyImage(summary);
-  } catch (e) {
-    renderError = e instanceof Error ? e.message : "그림 생성 실패";
-    console.error("[주간요약] 그림 생성 실패 → 글로 보냄:", e);
-  }
-
-  let fellBackTo = renderError;
-  let sentTo = 0;
-  for (const email of emails) {
-    if (png) {
-      const r = await notifyTeacherImage(email, png, {
-        filename: `yuspeaking-${summary.range.replace(/[^\d]/g, "")}.png`,
-        title: `유스피킹 주간 운영 요약 (${summary.range})`,
-        comment: `📋 유스피킹 주간 운영 요약 · ${summary.range}${link}`,
-        fallbackText: text,
-      });
-      if (r.fellBackTo) fellBackTo = r.fellBackTo;
-      if (r.ok) sentTo++;
-    } else {
-      // 그림을 못 만들었으면 글로
-      const { notifyTeacher } = await import("./slack");
-      if (await notifyTeacher(email, text)) sentTo++;
-    }
-  }
-
-  return {
-    sentTo,
-    range: summary.range,
-    classes: summary.classes.length,
-    fellBackTo,
-  };
-}
+// Manual sends keep management recipients; the central worker owns teacher scheduling.
+export async function sendWeeklySummary(offset=1):Promise<SendResult>{return (await requestMaeilWeekly('send-management',offset)).json();}

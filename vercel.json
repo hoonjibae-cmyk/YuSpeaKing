@@ -18,10 +18,6 @@
     {
       "path": "/api/cron/roster-alert",
       "schedule": "0 5 * * *"
-    },
-    {
-      "path": "/api/cron/weekly-summary",
-      "schedule": "0 3 * * 1"
     }
   ]
 }

@@ -1,21 +1,24 @@
 import "server-only";
-import {sendMaeilNotice} from "./maeil-slack-relay";
+import {sendMaeilNotice,sendMaeilReportImage} from "./maeil-slack-relay";
 
 // The old token performs directory lookup only; all writes use the Maeil bot.
-export async function notifyTeacher(email:string|null|undefined,text:string):Promise<boolean>{
+async function recipientId(email:string|null|undefined):Promise<string>{
  const token=process.env.SLACK_BOT_TOKEN;
- if(!token||!email){console.warn('[maeil-slack] recipient lookup unavailable');return false;}
+ if(!token||!email)throw Error('RECIPIENT_UNAVAILABLE');
+ const r=await fetch('https://slack.com/api/users.lookupByEmail?email='+encodeURIComponent(email),{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(10000)});
+ const data=await r.json();if(!r.ok||!data.ok||!data.user?.id||data.user.deleted||data.user.is_bot)throw Error('RECIPIENT_UNAVAILABLE');
+ return data.user.id;
+}
+export async function notifyTeacher(email:string|null|undefined,text:string):Promise<boolean>{
  try{
-  const r=await fetch('https://slack.com/api/users.lookupByEmail?email='+encodeURIComponent(email),{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(10000)});
-  const data=await r.json();if(!r.ok||!data.ok||!data.user?.id)throw Error('RECIPIENT_UNAVAILABLE');
-  await sendMaeilNotice(data.user.id,text);return true;
+  await sendMaeilNotice(await recipientId(email),text);return true;
  }catch{console.error('[maeil-slack] notification delivery unconfirmed; no legacy bot fallback');return false;}
 }
 
-// Full text remains available with the Maeil bot's existing minimal permissions.
-export async function notifyTeacherImage(email:string|null|undefined,_png:ArrayBuffer,opts:{filename:string;title:string;comment:string;fallbackText:string}):Promise<{ok:boolean;fellBackTo?:string}>{
- const ok=await notifyTeacher(email,opts.fallbackText);
- return {ok,fellBackTo:'매일러닝 봇의 통합 텍스트 리포트'};
+// The renderer and recipients are unchanged. The verified Maeil bot uploads the PNG.
+export async function notifyTeacherImage(email:string|null|undefined,png:ArrayBuffer,opts:{filename:string;title:string;comment:string;fallbackText:string}):Promise<{ok:boolean;fellBackTo?:string}>{
+ try{return{ok:true,...await sendMaeilReportImage(await recipientId(email),png,opts)};}
+ catch{console.error('[maeil-slack] image delivery unconfirmed; no duplicate or legacy bot fallback');return{ok:false};}
 }
 
 export interface SlackMember {

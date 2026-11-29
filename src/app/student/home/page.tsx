@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers';
+import { randomUUID } from 'node:crypto';
 import Link from "next/link";
 import { requireStudent } from "@/lib/student-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -13,7 +14,7 @@ import { Mascot } from "@/components/Mascots";
 export default async function StudentHome({
   searchParams,
 }: {
-  searchParams: { redeemed?: string; pw?: string };
+  searchParams: { redeemed?: string; pw?: string; couponError?: string };
 }) {
   const session = await requireStudent();
   const admin = createAdminClient();
@@ -397,6 +398,7 @@ export default async function StudentHome({
           </span>
         </div>
 
+        {searchParams.couponError && <p role="alert" className="mt-3 text-sm text-red-600">쿠폰 교환을 확인하지 못했어요. 현재 남은 쿠폰을 확인하고 데스크 선생님께 다시 보여 주세요.</p>}
         {couponFull && (
           <div className="mt-4 rounded-xl border border-amber-300 bg-white p-4 text-center">
             <div className="flex items-end justify-center gap-1">
@@ -412,18 +414,22 @@ export default async function StudentHome({
             </p>
 
             <form action={redeemCoupons} className="mt-4">
+              <input type="hidden" name="requestId" value={randomUUID()} />
+              <input type="hidden" name="expectedCount" value={couponCount} />
+              <input type="hidden" name="expectedGoal" value={couponGoal} />
+              <input type="hidden" name="resetAt" value={studentRow?.coupons_reset_at ?? ''} />
               <ConfirmSubmitButton
                 message={
-                  "⚠️ 상품을 지급한 뒤 데스크 선생님만 눌러 주세요.\n\n지금 누르면 모아둔 쿠폰이 모두 0개로 초기화됩니다. 정말 초기화할까요?"
+                  `상품을 지급한 뒤 데스크 선생님이 확인해 주세요.\n\n쿠폰 ${couponGoal}개를 사용하고 ${couponCount - couponGoal}개가 남습니다. 상품 지급을 완료했나요?`
                 }
                 className="w-full rounded-xl bg-amber-500 py-2.5 text-sm font-semibold text-white transition hover:bg-amber-600"
               >
-                관리자 확인 (상품 지급 완료)
+                데스크 선생님 확인 (상품 지급 완료)
               </ConfirmSubmitButton>
             </form>
             <p className="mt-2 text-[11px] font-medium text-red-500">
               ⚠️ 이 버튼은 <b>데스크 선생님이 상품을 준 뒤</b>에 누르는
-              버튼이에요. 누르면 쿠폰함이 <b>0개로 초기화</b>돼요. 학생은 누르지
+              버튼이에요. <b>{couponGoal}개를 사용하고 초과분은 이월</b>돼요. 학생은 누르지
               마세요!
             </p>
           </div>

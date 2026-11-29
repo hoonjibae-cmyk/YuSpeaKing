@@ -13,6 +13,7 @@ import { getActiveStudent } from "@/lib/student-guard";
 import { notifyTeacher } from "@/lib/slack";
 import { appOrigin } from "@/lib/app-url";
 import { getSyncMode } from "@/lib/hr/sync";
+import { redeemStudentCoupons } from "@/lib/coupon-redemption";
 
 const USERNAME_RE = /^[a-zA-Z0-9._]{4,20}$/;
 
@@ -299,67 +300,23 @@ export async function markBadgesSeen(keys: string[]) {
 //
 // 목표를 채운 뒤 데스크에 가기 전까지 더 모은 쿠폰은 그냥 버리지 않고 이월한다.
 // (예: 27개에서 지급받으면 2개가 남아 2개부터 다시 시작)
-export async function redeemCoupons() {
+export async function redeemCoupons(formData: FormData) {
   const session = await getActiveStudent();
   if (!session) redirect("/student");
-  const admin = createAdminClient();
-
-  const [{ data: student }, { data: klass }] = await Promise.all([
-    admin
-      .from("students")
-      .select("coupons_reset_at, bonus_coupons, carried_coupons")
-      .eq("id", session.studentId)
-      .maybeSingle(),
-    // teachers 를 붙여 읽으면 조인 경로가 모호해 실패한다 → 반만 읽고 따로 조회
-    admin
-      .from("classes")
-      .select("teacher_id")
-      .eq("id", session.classId)
-      .maybeSingle(),
-  ]);
-
-  const teacherId = (klass as { teacher_id?: string } | null)?.teacher_id;
-  const { data: settings } = teacherId
-    ? await admin
-        .from("teachers")
-        .select("coupon_goal")
-        .eq("id", teacherId)
-        .maybeSingle()
-    : { data: null };
-  const goal = Math.max(
-    1,
-    (settings as { coupon_goal?: number } | null)?.coupon_goal ?? 25,
-  );
-
-  // 현재 쿠폰 수 = 기준 시각 이후 자동 적립분 + 이월분 + 선생님이 준 특별 쿠폰
-  const resetAt = student?.coupons_reset_at ?? null;
-  let q = admin
-    .from("submissions")
-    .select("id", { count: "exact", head: true })
-    .eq("student_id", session.studentId)
-    .eq("status", "evaluated")
-    .gte("completeness", 90);
-  if (resetAt) q = q.gt("created_at", resetAt);
-  const { count: autoCount } = await q;
-
-  const total =
-    (autoCount ?? 0) +
-    Math.max(0, student?.carried_coupons ?? 0) +
-    Math.max(0, student?.bonus_coupons ?? 0);
-  const carryOver = Math.max(0, total - goal);
-
-  await admin
-    .from("students")
-    .update({
-      coupons_reset_at: new Date().toISOString(),
-      // 특별 쿠폰은 소진, 목표를 넘긴 만큼만 이월분으로 남긴다
-      bonus_coupons: 0,
-      carried_coupons: carryOver,
-    })
-    .eq("id", session.studentId);
-
+  let remaining: number;
+  try {
+    const receipt = await redeemStudentCoupons(createAdminClient(), session.studentId, {
+      requestId: formData.get("requestId"),
+      expectedCount: Number(formData.get("expectedCount")),
+      expectedGoal: Number(formData.get("expectedGoal")),
+      resetAt: formData.get("resetAt") || null,
+    });
+    remaining = receipt.remaining;
+  } catch {
+    redirect("/student/home?couponError=1");
+  }
   revalidatePath("/student/home");
-  redirect(`/student/home?redeemed=${carryOver}`);
+  redirect(`/student/home?redeemed=${remaining}`);
 }
 
 // ---------- 가입 안내 링크로 계정 만들기 ----------

@@ -254,6 +254,7 @@ export default async function AdminHrPage({
     const owner = ownerFor(c);
     return (
       l &&
+      !l.online_teacher_id &&
       owner &&
       classById.get(l.class_id) &&
       classById.get(l.class_id)!.teacher_id !== owner

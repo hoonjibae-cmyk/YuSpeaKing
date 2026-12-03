@@ -57,6 +57,7 @@ export interface SyncReport {
   classId: string;
   className: string;
   updated: number; // 연락처를 채운(바꾼) 학생 수
+  renamed?: number;
   linked: number; // 이번에 새로 이은 학생 수
   created: number; // 새로 만든 학생 수 (일원화)
   pendingNew: number; // 아직 유스피킹에 없는 학생 (전환 상태에서 남겨 둔 것)
@@ -73,6 +74,7 @@ export interface SyncSummary {
   teachersUnmatched: string[];
   classesLinked: number;
   classesCreated: number;
+  classesRenamed?: number;
   ownersChanged: number;
   studentsMoved: number;
   studentsWithdrawn: number;
@@ -184,6 +186,7 @@ interface ClassCtx {
   mode: SyncMode;
   // 학생을 새로 만들어도 되는가 (일원화 + 초6 필터 확인됨)
   canCreate: boolean;
+  canonicalNames: boolean;
   // 다른 반까지 포함해, 아직 Student Card 와 이어지지 않은 학생 이름들.
   // 새로 만들기 전에 '이미 있는 학생일 수 있는지' 를 보는 데 쓴다.
   unlinkedNames: Map<string, LocalRow[]>;
@@ -202,6 +205,7 @@ async function syncClassStudents(
     classId,
     className,
     updated: 0,
+    renamed: 0,
     linked: 0,
     created: 0,
     pendingNew: 0,
@@ -222,6 +226,7 @@ async function syncClassStudents(
     const isNew = row.hr_student_id !== m.hr.hrId;
     const { patch, differs } = contactPatch(mode, row, m.hr);
     const update: Record<string, unknown> = { ...patch };
+    if (ctx.canonicalNames && row.name !== m.hr.name) update.name = m.hr.name;
     if (isNew) {
       update.hr_student_id = m.hr.hrId;
       update.hr_link_method = m.kind;
@@ -260,6 +265,11 @@ async function syncClassStudents(
         student_id: row.id,
         detail: `${row.name} ↔ ${m.hr.name} (${m.kind})`,
       });
+    }
+    if (update.name) {
+      report.renamed = (report.renamed ?? 0) + 1;
+      ctx.log.push({ kind: "student_renamed", class_id: classId, student_id: row.id,
+        detail: `${row.name} → ${m.hr.name} (Student Card ID 기준)` });
     }
     if (Object.keys(patch).length) report.updated++;
     if (differs) {
@@ -402,7 +412,7 @@ async function syncClassStudents(
 
 // ---------- 전체 동기화 ----------
 
-// 운영자 버튼과 매일 새벽 크론이 함께 쓴다.
+// 운영자 버튼과 10분 주기 크론이 함께 쓴다.
 export async function runFullSync(): Promise<SyncSummary> {
   const admin = createAdminClient();
   const mode = await getSyncMode();
@@ -416,6 +426,7 @@ export async function runFullSync(): Promise<SyncSummary> {
     teachersUnmatched: [],
     classesLinked: 0,
     classesCreated: 0,
+    classesRenamed: 0,
     ownersChanged: 0,
     studentsMoved: 0,
     studentsWithdrawn: 0,
@@ -426,8 +437,28 @@ export async function runFullSync(): Promise<SyncSummary> {
 
   const { classes: cardClasses, filterApplied } = await fetchHrClassList();
   summary.filterApplied = filterApplied;
+  if (mode === "oneway" && !filterApplied) throw new Error("Student Card 초6 필터를 확인하지 못해 동기화를 보류했습니다.");
   // 걸러지지 않은 명단으로는 아무것도 만들거나 옮기거나 비활성화하지 않는다
   const trusted = mode === "oneway" && filterApplied;
+  // Empty, duplicate or incomplete source responses must not withdraw an entire roster.
+  if (trusted && cardClasses.length === 0) throw new Error("Student Card 반 목록이 비어 있어 동기화를 보류했습니다.");
+  if (new Set(cardClasses.map(c => c.hrClassId)).size !== cardClasses.length)
+    throw new Error("Student Card 반 ID가 중복되어 동기화를 보류했습니다.");
+  const rosters = new Map<string, HrStudent[]>();
+  const cardHome = new Map<string, { hrClassId: string; student: HrStudent }>();
+  // Validate the complete snapshot BEFORE changing classes, owners or students.
+  if (trusted) {
+    for (const c of cardClasses) {
+      const students = await fetchHrStudents(c.hrClassId);
+      if (typeof c.studentCount === "number" && students.length !== c.studentCount)
+        throw new Error(`${c.name}: 재원생 수가 달라 다음 동기화에서 다시 확인합니다.`);
+      for (const student of students) {
+        if (cardHome.has(student.hrId)) throw new Error("Student Card 학생의 반 배정이 중복되어 동기화를 보류했습니다.");
+        cardHome.set(student.hrId, { hrClassId: c.hrClassId, student });
+      }
+      rosters.set(c.hrClassId, students);
+    }
+  }
   if (!filterApplied) {
     summary.warnings.push(
       "Student Card 가 아직 초6 필터를 적용하지 않아 전 학년 명단이 왔어요. 반·학생 생성, 반 이동, 비활성화는 건너뛰었어요.",
@@ -435,10 +466,12 @@ export async function runFullSync(): Promise<SyncSummary> {
   }
 
   // ── 1) 선생님 ──
-  const [{ data: teacherRows }, { data: tlRows }] = await Promise.all([
+  const [{ data: teacherRows, error: teacherError }, { data: tlRows, error: teacherLinkError }] = await Promise.all([
     admin.from("teachers").select("id, name").eq("status", "approved"),
     admin.from("teacher_links").select("card_teacher_name, teacher_id"),
   ]);
+  if (teacherError || teacherLinkError) throw new Error("담당 교사 연결을 읽지 못했습니다.");
+  const approvedTeacherIds = new Set((teacherRows ?? []).map(t => t.id));
   const teacherOf = new Map(
     ((tlRows ?? []) as { card_teacher_name: string; teacher_id: string }[]).map(
       (r) => [r.card_teacher_name, r.teacher_id],
@@ -471,19 +504,20 @@ export async function runFullSync(): Promise<SyncSummary> {
   ];
 
   // ── 2) 반 ──
-  const [{ data: localClassRows }, { data: linkRows }] = await Promise.all([
+  const [{ data: localClassRows, error: classError }, { data: linkRows, error: linkError }] = await Promise.all([
     admin
       .from("classes")
       .select("id, name, teacher_id")
       .is("archived_at", null),
-    admin.from("class_links").select("class_id, hr_class_id"),
+    admin.from("class_links").select("class_id, hr_class_id, hr_class_name, online_teacher_id"),
   ]);
+  if (classError || linkError) throw new Error("반 연결을 읽지 못했습니다.");
   const localClasses = (localClassRows ?? []) as {
     id: string;
     name: string;
     teacher_id: string;
   }[];
-  const links = (linkRows ?? []) as { class_id: string; hr_class_id: string }[];
+  const links = (linkRows ?? []) as { class_id: string; hr_class_id: string; hr_class_name?: string | null; online_teacher_id?: string | null }[];
   const linkedLocal = new Set(links.map((l) => l.class_id));
   const linkedCard = new Set(links.map((l) => l.hr_class_id));
 
@@ -577,9 +611,24 @@ export async function runFullSync(): Promise<SyncSummary> {
     for (const l of links) {
       const local = classById.get(l.class_id);
       const card = cardById.get(l.hr_class_id);
-      if (!local || !card || card.teacherConflict || !card.teacherName)
+      if (!local || !card) continue;
+      if (local.name !== card.name) {
+        const { error } = await admin.from("classes").update({ name: card.name }).eq("id", local.id);
+        if (error) throw new Error(`${local.name}: 반 이름을 저장하지 못했습니다.`);
+        log.push({ kind: "class_renamed", class_id: local.id, detail: `${local.name} → ${card.name} (Student Card 기준)` });
+        local.name = card.name;
+        summary.classesRenamed = (summary.classesRenamed ?? 0) + 1;
+      }
+      if (l.hr_class_name !== card.name) {
+        const { error } = await admin.from("class_links").update({ hr_class_name: card.name }).eq("class_id", local.id);
+        if (error) throw new Error(`${card.name}: 반 연결 이름을 저장하지 못했습니다.`);
+      }
+      // A deliberately appointed online teacher takes precedence over the homeroom.
+      if (l.online_teacher_id && !approvedTeacherIds.has(l.online_teacher_id)) {
+        summary.warnings.push(`${card.name}: 지정된 온라인 주 담당 교사의 계정 확인이 필요합니다.`);
         continue;
-      const owner = teacherOf.get(card.teacherName);
+      }
+      const owner = l.online_teacher_id || (!card.teacherConflict && card.teacherName ? teacherOf.get(card.teacherName) : undefined);
       if (!owner || owner === local.teacher_id) continue;
       const from = local.teacher_id;
       await applyClassHandover({
@@ -593,9 +642,10 @@ export async function runFullSync(): Promise<SyncSummary> {
       log.push({
         kind: "owner_changed",
         class_id: local.id,
-        detail: `${local.name}: 담임 변경 (Student Card 담임 ${card.teacherName})`,
+        detail: `${local.name}: 담당 변경 (${l.online_teacher_id ? "온라인 주 담당 지정" : "Student Card 담임 " + card.teacherName})`,
       });
-      const msg = `🔀 유스피킹 반 담임 변경 (Student Card 기준)\n• 반: ${local.name}\n• 새 담임: ${card.teacherName}`;
+      const ownerName = (teacherRows ?? []).find(t => t.id === owner)?.name ?? "지정 교사";
+      const msg = `🔀 유스피킹 온라인 담당 변경\n• 반: ${local.name}\n• 새 담당: ${ownerName}`;
       await Promise.all([
         notifyTeacherId(admin, from, msg),
         notifyTeacherId(admin, owner, msg),
@@ -609,9 +659,9 @@ export async function runFullSync(): Promise<SyncSummary> {
   const fetchList: HrClass[] = filterApplied
     ? cardClasses
     : cardClasses.filter((c) => linkedCard.has(c.hrClassId));
-  const rosters = new Map<string, HrStudent[]>();
   let allFetched = true;
   for (const c of fetchList) {
+    if (rosters.has(c.hrClassId)) continue;
     try {
       rosters.set(c.hrClassId, await fetchHrStudents(c.hrClassId));
     } catch (e) {
@@ -622,7 +672,6 @@ export async function runFullSync(): Promise<SyncSummary> {
     }
   }
   // Student Card 학생 → 그 학생이 있는 반
-  const cardHome = new Map<string, { hrClassId: string; student: HrStudent }>();
   rosters.forEach((list, hrClassId) => {
     for (const s of list) cardHome.set(s.hrId, { hrClassId, student: s });
   });
@@ -632,20 +681,21 @@ export async function runFullSync(): Promise<SyncSummary> {
   const linkedClassIds = links
     .map((l) => l.class_id)
     .filter((id) => classById.has(id));
-  const [{ data: inLinked }, { data: everLinked }] = await Promise.all([
+  const [{ data: inLinked, error: inLinkedError }, { data: everLinked, error: everLinkedError }] = await Promise.all([
     linkedClassIds.length
       ? admin
           .from("students")
           .select(LOCAL_COLS)
           .in("class_id", linkedClassIds)
           .in("status", LIVE)
-      : Promise.resolve({ data: [] }),
+      : Promise.resolve({ data: [], error: null }),
     admin
       .from("students")
       .select(LOCAL_COLS)
       .not("hr_student_id", "is", null)
       .in("status", LIVE),
   ]);
+  if (inLinkedError || everLinkedError) throw new Error("기존 학생 명단을 읽지 못해 동기화를 보류했습니다.");
   const studentById = new Map<string, LocalRow>();
   for (const r of [
     ...((inLinked ?? []) as LocalRow[]),
@@ -666,13 +716,14 @@ export async function runFullSync(): Promise<SyncSummary> {
     const home = cardHome.get(s.hr_student_id);
     if (!home) {
       if (canFollow && s.status !== "withdrawn") {
-        await admin
+        const { error } = await admin
           .from("students")
           .update({
             status: "withdrawn",
             withdrawn_at: new Date().toISOString(),
           })
           .eq("id", s.id);
+        if (error) throw new Error("퇴원 학생 상태를 저장하지 못했습니다.");
         s.status = "withdrawn";
         summary.studentsWithdrawn++;
         log.push({
@@ -688,10 +739,11 @@ export async function runFullSync(): Promise<SyncSummary> {
     // 돌아온 학생 — 아이디가 있으면 바로 쓸 수 있게, 없으면 가입 전으로
     if (s.status === "withdrawn") {
       const status = s.username ? "approved" : "invited";
-      await admin
+      const { error } = await admin
         .from("students")
         .update({ status, withdrawn_at: null })
         .eq("id", s.id);
+      if (error) throw new Error("복귀 학생 상태를 저장하지 못했습니다.");
       s.status = status;
       summary.studentsRestored++;
       log.push({
@@ -728,7 +780,7 @@ export async function runFullSync(): Promise<SyncSummary> {
     const k = baseName(s.name);
     unlinkedNames.set(k, [...(unlinkedNames.get(k) ?? []), s]);
   }
-  const ctx: ClassCtx = { admin, mode, canCreate: trusted, unlinkedNames, log };
+  const ctx: ClassCtx = { admin, mode, canCreate: trusted, canonicalNames: trusted, unlinkedNames, log };
 
   for (const l of links) {
     const local = classById.get(l.class_id);
@@ -852,6 +904,7 @@ async function syncClassesById(classIds: string[]): Promise<SyncReport[]> {
     admin,
     mode,
     canCreate: mode === "oneway" && list.filterApplied,
+    canonicalNames: mode === "oneway" && list.filterApplied,
     unlinkedNames,
     log: [],
   };

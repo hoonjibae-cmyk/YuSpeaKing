@@ -185,6 +185,11 @@ export async function renameClass(formData: FormData) {
     );
   }
 
+  const link = await createAdminClient().from("class_links").select("class_id").eq("class_id", classId).maybeSingle();
+  if (link.error || link.data) {
+    redirect(`/teacher/classes/${classId}?error=${encodeURIComponent(link.error ? "반 연결을 확인하지 못했습니다. 다시 시도해 주세요." : "학생카드에 연결된 반 이름은 학생카드에서 수정해 주세요. 자동으로 반영됩니다.")}`);
+  }
+
   const { error } = await db
     .from("classes")
     .update({ name })

@@ -114,6 +114,7 @@ export default async function ClassDetailPage({
     ? accessFor(classId, isOwner, shared)
     : { canView: false, canManage: false };
   if (!klass || !canView) notFound();
+  const cardLink = await createAdminClient().from("class_links").select("class_id,hr_class_name,online_teacher_id").eq("class_id", classId).maybeSingle();
   // 인수인계 공동 관리(담임과 동등) / 보조강사(보기 전용) 를 구분한다
   const isCoTeacher = !isOwner && canManage;
   const isAssistant = !canManage;
@@ -246,7 +247,7 @@ export default async function ClassDetailPage({
       </header>
 
       {/* 반 이름 변경 (담임만) */}
-      {isOwner && (
+      {isOwner && !cardLink.data && !cardLink.error && (
         <details className="mt-3">
           <summary className="cursor-pointer text-xs text-slate-400 hover:text-brand">
             ✏️ 반 이름 수정
@@ -274,6 +275,13 @@ export default async function ClassDetailPage({
             이름만 바뀌고 학생·과제·제출 기록은 그대로예요.
           </p>
         </details>
+      )}
+
+      {cardLink.data && (
+        <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
+          반 이름과 재원생 명단은 학생카드 기준으로 10분마다 자동 반영됩니다.
+          {cardLink.data.online_teacher_id && " 온라인 주 담당 교사는 별도로 지정되어 유지됩니다."}
+        </p>
       )}
 
       {isAssistant && (

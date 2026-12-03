@@ -107,7 +107,9 @@ export async function fetchHrClassList(): Promise<{
             ? value.studentCount
             : undefined,
       };
-    }),
+    // Non-homeroom groups such as 응시반 are not regular enrollment classes.
+    // Keep conflicts visible for administrator review instead of silently choosing a teacher.
+    }).filter((c) => !!c.teacherName || c.teacherConflict),
   };
 }
 
@@ -120,6 +122,7 @@ export async function fetchHrStudents(hrClassId: string): Promise<HrStudent[]> {
   if (!isRecord(raw) || raw.classId !== hrClassId) {
     throw new Error("Student Card 반 명단의 ID가 요청한 반과 다릅니다.");
   }
+  if (!filterApplied(raw)) throw new Error("Student Card 학생 명단의 초6 필터를 확인하지 못했습니다.");
   const students = completeItems(raw, "students");
   return students.map((value) => {
     if (

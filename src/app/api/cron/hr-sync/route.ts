@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-// 이어 둔 반의 Student Card 명단을 매일 새벽에 한 번 받아 온다.
+// Student Card 명단을 10분마다 확인한다. 원본 검증 후에만 반영한다.
 //
 // 결과는 hr_pending_students 에 저장되고, 선생님 화면은 그 저장된 값만 읽는다.
 // 그래서 선생님이 아침에 로그인하면 버튼을 누르지 않아도 '등록 안 된 학생'
@@ -15,6 +15,7 @@ export const maxDuration = 300;
 // Vercel Cron 이 호출. CRON_SECRET 로 보호.
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
+  if (!secret) return NextResponse.json({ error: "not configured" }, { status: 503 });
   if (secret) {
     const auth = req.headers.get("authorization");
     if (auth !== `Bearer ${secret}`) {
@@ -36,6 +37,8 @@ export async function GET(req: Request) {
       teachersLinked: s.teachersLinked,
       classesLinked: s.classesLinked,
       classesCreated: s.classesCreated,
+      classesRenamed: s.classesRenamed ?? 0,
+      studentsRenamed: s.reports.reduce((n, r) => n + (r.renamed ?? 0), 0),
       ownersChanged: s.ownersChanged,
       studentsLinked: s.reports.reduce((n, r) => n + r.linked, 0),
       studentsCreated: s.reports.reduce((n, r) => n + r.created, 0),

@@ -80,7 +80,7 @@ export default async function AdminHrPage({
       .select("id, name, teacher_id")
       .is("archived_at", null)
       .order("name"),
-    admin.from("class_links").select("class_id, hr_class_id, hr_class_name"),
+    admin.from("class_links").select("class_id, hr_class_id, hr_class_name, online_teacher_id"),
     admin
       .from("app_settings")
       .select("hr_sync_mode, hr_synced_at, hr_last_report")
@@ -118,6 +118,7 @@ export default async function AdminHrPage({
     class_id: string;
     hr_class_id: string;
     hr_class_name: string | null;
+    online_teacher_id: string | null;
   }[];
   const linkByCard = new Map(links.map((l) => [l.hr_class_id, l]));
   const linkByLocal = new Map(links.map((l) => [l.class_id, l]));
@@ -460,7 +461,7 @@ export default async function AdminHrPage({
             <form action={setSyncMode} className="space-y-2">
               <input type="hidden" name="mode" value="oneway" />
               <p className="text-xs text-slate-500">
-                일원화를 켜면 매일 새벽 동기화가{" "}
+                일원화를 켜면 10분마다 자동 동기화가{" "}
                 <b>Student Card 를 그대로 따라갑니다</b> — 없는 반·학생을
                 만들고, 반이 바뀐 학생을 옮기고, 담임을 바꾸고, Student Card
                 에서 사라진 학생을 비활성으로 돌립니다(기록은 남아요). 선생님의
@@ -587,7 +588,7 @@ export default async function AdminHrPage({
             const l = linkByCard.get(c.hrClassId);
             const local = l ? classById.get(l.class_id) : undefined;
             const owner = ownerFor(c);
-            const mismatch = local && owner && local.teacher_id !== owner;
+            const mismatch = local && owner && !l?.online_teacher_id && local.teacher_id !== owner;
             return (
               <li
                 key={c.hrClassId}
@@ -614,6 +615,9 @@ export default async function AdminHrPage({
                     <span className={pill("bad")}>
                       담임 다름: 유스피킹 {tName.get(local!.teacher_id)}
                     </span>
+                  )}
+                  {l?.online_teacher_id && (
+                    <span className={pill("brand")}>온라인 주 담당: {tName.get(l.online_teacher_id) ?? "계정 확인 필요"} · 자동 변경 제외</span>
                   )}
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-2">

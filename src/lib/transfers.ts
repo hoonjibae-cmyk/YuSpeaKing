@@ -24,10 +24,11 @@ export async function moveStudentToClass(
 ) {
   const admin = createAdminClient();
   const number = await nextNumberInClass(targetClassId);
-  await admin
+  const { error } = await admin
     .from("students")
     .update({ class_id: targetClassId, number })
     .eq("id", studentId);
+  if (error) throw new Error("학생 반 이동을 저장하지 못했습니다.");
 }
 
 // 오늘 기준으로 공동 관리 권한이 살아 있는 반 id 목록

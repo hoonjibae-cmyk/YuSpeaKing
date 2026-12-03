@@ -290,6 +290,8 @@ export async function applyCardTeacher(formData: FormData) {
   const teacherId = String(formData.get("teacherId") || "");
   if (!classId || !teacherId) redirect(HR);
   const admin = createAdminClient();
+  const link = await admin.from("class_links").select("online_teacher_id").eq("class_id", classId).maybeSingle();
+  if (link.error || link.data?.online_teacher_id) redirect(back({ error: "온라인 주 담당 교사가 별도로 지정된 반입니다. 지정 설정을 먼저 확인해 주세요." }, "#classes"));
   const { data: klass } = await admin
     .from("classes")
     .select("name, teacher_id")
@@ -476,6 +478,7 @@ export async function syncAllRosters() {
     msg =
       `선생님 ${s.teachersLinked}명 · 반 ${s.classesLinked + s.classesCreated}개 · 학생 ${linked}명 이음` +
       (created ? ` · 가입 전 학생 ${created}명 추가` : "") +
+      (s.classesRenamed ? ` · 반 이름 ${s.classesRenamed}개 정리` : "") +
       (s.studentsMoved ? ` · 반 이동 ${s.studentsMoved}명` : "") +
       (s.studentsWithdrawn ? ` · 비활성 ${s.studentsWithdrawn}명` : "") +
       (amb ? ` · 확인 필요 ${amb}명` : "");

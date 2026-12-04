@@ -27,7 +27,8 @@ html[data-maeil-teacher=voca] .adminHeaderRight,html[data-maeil-teacher=voca] .a
 .teacher-owner-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:18px;margin-top:20px}
 .teacher-wrap .teacher-owner-card,.teacher-chooser .teacher-owner-card{display:block;text-align:left;padding:24px;border:1px solid #e0e7f2;border-radius:18px;background:#fff;color:#172554;min-width:0}
 .teacher-owner-card:hover{border-color:#8ea2ef!important;box-shadow:0 6px 24px #273c8b0a}
-.teacher-avatar{display:flex;width:40px;height:40px;align-items:center;justify-content:center;border-radius:13px;background:#eef2ff;color:#3453de;font-size:20px;font-weight:700;margin-bottom:16px}
+.teacher-owner-name>span{display:inline-block;max-width:100%;padding:7px 11px;border:1px solid #dbe4ff;border-radius:8px;background:#edf2ff;color:#29479a;font-weight:650;line-height:1.4;overflow-wrap:anywhere}
+.owner-program-count.is-ineligible{color:#8791a4}
 .teacher-owner-card h2{font-size:20px;margin:0}.teacher-owner-card p{font-size:13px;color:#79859b;margin:8px 0 20px}.teacher-owner-programs{display:grid;gap:12px}.teacher-owner-programs>div{display:grid;grid-template-columns:90px 1fr;gap:5px;font-size:13px;border-top:1px solid #edf0f7;padding-top:12px}.teacher-owner-programs small{grid-column:2;color:#61739e}.owner-open{display:block;margin-top:22px;color:#3453de;font-size:13px;font-weight:700}.teacher-owner-intro{margin-top:24px}.teacher-chooser{width:min(1200px,90vw);max-height:85dvh;overflow:auto;border:1px solid #dce4f5;border-radius:20px;padding:28px;color:#172554;background:#f6f8fc}.teacher-chooser::backdrop{background:#17255455}.teacher-chooser header{display:flex;align-items:center;justify-content:space-between}.teacher-chooser button{cursor:pointer;font:inherit}.teacher-wrap[aria-busy=true]{cursor:progress}.teacher-wrap[aria-busy=true]>.mlw-sidebar{pointer-events:none}
 @media(max-width:600px){.teacher-owner-grid{grid-template-columns:minmax(0,1fr)}.teacher-chooser{padding:16px}}
 
@@ -60,3 +61,8 @@ html[data-maeil-teacher=speaking] [data-maeil-native-header]{display:none}
 @media(min-width:1100px){.teacher-wrap{margin-left:232px!important;width:calc(100% - 232px)!important}html[data-maeil-teacher] body{padding-left:232px}}
 @media(max-width:1099px){.mlw-sidebar{width:100%;padding:18px 20px}.mlw-sidebar .mlw-brand{margin:0 0 14px}.mlw-sidebar .mlw-nav{display:flex;flex-wrap:wrap;gap:4px}.mlw-sidebar .mlw-nav-label{display:none}.mlw-sidebar .mlw-nav a{width:auto;font-size:13px;gap:7px;padding:10px}.mlw-sidebar .mlw-footer{display:none}.mlw-sidebar .mlw-workspace-label{padding:0 0 8px}.mlw-sidebar .mlw-teacher-choose{width:220px}.mlw-program-bar{padding:18px 20px 0}.mlw-native-nav{gap:0 20px}.mlw-native-nav>a{min-height:44px}.teacher-wrap{margin-left:0!important;width:100%!important}html[data-maeil-teacher] body{padding-left:0}}
 @media print{.mlw-program-bar{display:none!important}}
+
+/* The return action stays reachable while the teacher page loads. */
+.mlw-sidebar .mlw-exit,.mlw-exit{display:flex;align-items:center;justify-content:center;min-height:44px;padding:10px 12px;margin:0 0 16px;border:1px solid #b9c8f5;border-radius:10px;background:#edf2ff;color:#2443b9;text-decoration:none;font-size:13px;font-weight:600;line-height:22px;text-align:center}
+.teacher-wrap[aria-busy=true]>.mlw-sidebar .mlw-exit{pointer-events:auto}
+.mlw-exit:focus-visible{outline:3px solid #a9b8ff;outline-offset:2px}

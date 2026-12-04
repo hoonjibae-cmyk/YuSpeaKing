@@ -29,6 +29,9 @@ export async function finishTeacherLogin(request:NextRequest,app:'speaking'|'voc
  const checked=await fetch('https://portal.yussam.com/api/learning-access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proof:exchange.proof,purpose:'launch'}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
  if(!checked.ok)throw Error('Staff access unavailable');const staff=await checked.json();
  if(staff.allowed!==true||typeof staff.email!=='string'||typeof staff.empNo!=='string')throw Error('Staff access denied');
+ const managementView=staff.managementView===true&&typeof staff.delegatedBy==='string';
+ const sessionAge=managementView?Math.min(1750,Math.floor((Number(staff.expiresAt)-Date.now())/1000)):43200;
+ if(!Number.isFinite(sessionAge)||sessionAge<1)throw Error('Teacher view expired');
  const admin=createAdminClient();let userId:string,viewTeacherId:string|undefined;
  if(app==='speaking'){
  const result=await admin.from('teachers').select('id,email,slack_email,status,role',{count:'exact'}).limit(2000);
@@ -45,11 +48,11 @@ export async function finishTeacherLogin(request:NextRequest,app:'speaking'|'voc
  const link=await admin.auth.admin.generateLink({type:'magiclink',email:user.email});
  if(link.error||link.data.user?.id!==userId||!link.data.properties?.hashed_token)throw Error('Session preparation failed');
  const response=NextResponse.redirect(new URL(tx.target,request.url),{headers});
- const supabase=createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY||process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)!,{cookies:{getAll:()=>request.cookies.getAll(),setAll:(items:{name:string;value:string;options:CookieOptions}[])=>items.forEach(({name,value,options})=>response.cookies.set(name,value,options))}});
+ const supabase=createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY||process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)!,{cookies:{getAll:()=>request.cookies.getAll(),setAll:(items:{name:string;value:string;options:CookieOptions}[])=>items.forEach(({name,value,options})=>response.cookies.set(name,value,managementView&&value?{...options,maxAge:sessionAge,expires:new Date(Date.now()+sessionAge*1000)}:options))}});
  const verified=await supabase.auth.verifyOtp({type:'magiclink',token_hash:link.data.properties.hashed_token});
  if(verified.error||verified.data.user?.id!==userId)throw Error('Session identity mismatch');
- response.cookies.set('maeil_teacher_nav',JSON.stringify({workspace:exchange.navigation?.workspace,returnTo:exchange.navigation?.returnTo,isAdmin:staff.department==='경영지원',supervisor:staff.supervisor===true,programs:exchange.navigation?.programs||['speaking','voca','review']}),{path:'/',secure:true,sameSite:'lax',maxAge:43200});
- response.cookies.set(name,'',{path:'/api/learning-portal/teacher',maxAge:0});response.cookies.set('maeil_teacher_ui','1',{path:'/',secure:true,sameSite:'lax',maxAge:43200});
+ response.cookies.set('maeil_teacher_nav',JSON.stringify({workspace:exchange.navigation?.workspace,returnTo:exchange.navigation?.returnTo,isAdmin:staff.department==='경영지원',supervisor:staff.supervisor===true,canReturnToManagement:managementView&&exchange.navigation?.canReturnToManagement===true,teacherName:managementView?staff.name:undefined,programs:exchange.navigation?.programs||['speaking','voca','review']}),{path:'/',secure:true,sameSite:'lax',maxAge:sessionAge});
+ response.cookies.set(name,'',{path:'/api/learning-portal/teacher',maxAge:0});response.cookies.set('maeil_teacher_ui','1',{path:'/',secure:true,sameSite:'lax',maxAge:sessionAge});
  if(app==='speaking')response.cookies.set('yus_admin_as',viewTeacherId||'',{path:'/',httpOnly:true,secure:true,sameSite:'lax',maxAge:viewTeacherId?1750:0});
  else response.cookies.set('yv_portal_account','',{path:'/',maxAge:0});
  return response;

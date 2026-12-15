@@ -7,13 +7,18 @@ export function accessError(message:string,status=400){return Object.assign(new 
 
 // Scope every read and write before using the service client. A delegated proof
 // remains read-only even when the underlying teacher can manage the class.
-export async function learningTeacherClass(proof:unknown,classId:unknown){
+export async function learningTeacherIdentity(proof:unknown){
  if(typeof proof!=='string'||proof.length>4096)throw accessError('교사용 로그인을 확인해 주세요.',401);
- if(!validId(classId))throw accessError('반 주소를 확인해 주세요.');
  const response=await fetch('https://portal.yussam.com/api/learning-access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proof}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
  if(!response.ok)throw accessError('교사용 권한을 확인해 주세요.',response.status===503?503:403);
  const identity=await response.json();
  if(identity.allowed!==true||typeof identity.email!=='string')throw accessError('교사용 권한이 없습니다.',403);
+ return identity;
+}
+
+export async function learningTeacherClass(proof:unknown,classId:unknown){
+ if(!validId(classId))throw accessError('반 주소를 확인해 주세요.');
+ const identity=await learningTeacherIdentity(proof);
  const db=createAdminClient();
  const [teachers,klass]=await Promise.all([
   db.from('teachers').select('id,email,slack_email,status,role',{count:'exact'}).limit(2000),
@@ -27,5 +32,5 @@ export async function learningTeacherClass(proof:unknown,classId:unknown){
  const access=accessFor(classId,teacher?.id===klass.data.teacher_id,shared);
  const admin=identity.department==='경영지원'&&teacher?.role==='admin'&&!identity.viewOnly;
  if(!access.canView&&!identity.supervisor&&!admin)throw accessError('이 반의 조회 권한이 없습니다.',403);
- return {db,klass:klass.data,canManage:!identity.viewOnly&&(access.canManage||admin)};
+ return {db,klass:klass.data,staffEmail:identity.email as string,canManage:!identity.viewOnly&&(access.canManage||admin)};
 }

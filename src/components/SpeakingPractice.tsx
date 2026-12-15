@@ -6,9 +6,10 @@ export type SpeakingMaterial = {
   sample_audio_url:string|null; sample_audio_slow_url:string|null;
 };
 
-export function SpeakingPractice({assignment,alreadySubmitted,remainingAttempts,isPast,onPracticeComplete}:{
+export function SpeakingPractice({assignment,alreadySubmitted,remainingAttempts,isPast,onPracticeComplete,practiceAudio}:{
   assignment:SpeakingMaterial; alreadySubmitted:boolean; remainingAttempts:number; isPast:boolean;
-  onPracticeComplete?:()=>Promise<void>;
+  onPracticeComplete?:(wav:Blob)=>Promise<void>;
+  practiceAudio?:string;
 }){
   const MAX_ATTEMPTS=1;
   return <>
@@ -67,7 +68,7 @@ export function SpeakingPractice({assignment,alreadySubmitted,remainingAttempts,
           <h2 className="text-sm font-semibold text-slate-500">
             3. 직접 읽으며 녹음하기 🎙️
           </h2>
-          {!isPast && (
+          {!isPast && !onPracticeComplete && (
             <span
               className={`text-xs font-medium ${
                 remainingAttempts <= 0 ? "text-red-500" : "text-slate-500"
@@ -92,7 +93,8 @@ export function SpeakingPractice({assignment,alreadySubmitted,remainingAttempts,
             <Recorder
               assignmentId={assignment.id}
               preview={!!onPracticeComplete}
-              onPreviewCompleteAction={onPracticeComplete}
+              onPracticeScoreAction={onPracticeComplete}
+              practiceAudio={practiceAudio}
               alreadySubmitted={alreadySubmitted}
               remainingAttempts={remainingAttempts}
               passageWords={

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { blobToWav16kMono } from "@/lib/wav-client";
+import { practiceLimit, maxPracticeBytes } from "@/lib/staff-sample";
 import { createClient } from "@/lib/supabase/client";
 
 // 서버가 이유를 알려 준 오류. 재시도해도 결과가 같으므로 즉시 학생에게 보여 준다.
@@ -12,7 +13,7 @@ class SubmitError extends Error {}
 // 그대로 두면 파일만 커지고 채점도 오래 걸린다. 넉넉히 두되 자동으로 멈춘다.
 const MAX_RECORD_SEC = 360; // 6분
 // 이 시점부터 남은 시간을 알려 준다
-const WARN_AT_SEC = MAX_RECORD_SEC - 60;
+
 
 // 녹음 데이터를 1초마다 흘려 받는다. 인자 없이 start() 하면 중지할 때까지
 // 브라우저 내부에만 쌓여 있다가, 화면이 꺼지거나 다른 앱으로 넘어가면
@@ -53,6 +54,8 @@ export default function Recorder({
   passageWords,
   preview = false,
   onPreviewCompleteAction,
+  onPracticeScoreAction,
+  practiceAudio,
 }: {
   assignmentId: string;
   alreadySubmitted: boolean;
@@ -60,8 +63,11 @@ export default function Recorder({
   passageWords: number;
   preview?: boolean;
   onPreviewCompleteAction?: () => Promise<void>;
+  onPracticeScoreAction?: (wav:Blob) => Promise<void>;
+  practiceAudio?: string;
 }) {
   const router = useRouter();
+  const limit = onPracticeScoreAction ? practiceLimit : MAX_RECORD_SEC;
   const [phase, setPhase] = useState<Phase>(alreadySubmitted ? "done" : "idle");
   const [error, setError] = useState<string | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
@@ -156,8 +162,8 @@ export default function Recorder({
 
   // 상한에 닿으면 자동으로 멈춘다 (녹음한 내용은 그대로 남는다)
   useEffect(() => {
-    if (phase === "recording" && elapsed >= MAX_RECORD_SEC) stopRecording();
-  }, [phase, elapsed]);
+    if (phase === "recording" && elapsed >= limit) stopRecording();
+  }, [phase, elapsed, limit]);
 
   // 과제 목록으로 돌아가거나 연습을 종료하면 녹음 장치를 즉시 해제한다.
   useEffect(() => {
@@ -171,6 +177,8 @@ export default function Recorder({
         if (recorder.state !== "inactive") recorder.stop();
         recorder.stream.getTracks().forEach(track => track.stop());
       }
+      chunksRef.current = [];
+      blobRef.current = null;
       wakeLockRef.current?.release().catch(() => {});
     };
   }, []);
@@ -239,13 +247,32 @@ export default function Recorder({
     return json;
   }
 
+  async function loadPracticeAudio() {
+    if (!practiceAudio || !onPracticeScoreAction) return;
+    setPhase("uploading");
+    setError(null);
+    try {
+      const response = await fetch(practiceAudio, {cache:"no-store"});
+      if (!response.ok) throw Error();
+      const audio = await response.blob();
+      if (!mounted.current) return;
+      blobRef.current = audio;
+      setAudioUrl(URL.createObjectURL(audio));
+      setRecordedSec(0);
+      setPhase("recorded");
+    } catch {
+      setError("예시 음원을 열 수 없어요. 다시 시도해 주세요.");
+      setPhase("error");
+    }
+  }
+
   async function submit() {
     if (!blobRef.current) return;
     setPhase("uploading");
     setError(null);
     try {
-      // Dedicated synthetic portal route only. Never upload or run paid assessment.
-      if (preview) { await onPreviewCompleteAction?.(); setPhase("done"); return; }
+      // The separate synthetic student account never uses the staff assessment route.
+      if (preview && !onPracticeScoreAction) { await onPreviewCompleteAction?.(); setPhase("done"); return; }
       // Azure 발음평가용 16kHz mono WAV 로 변환
       const wav = await blobToWav16kMono(blobRef.current);
 
@@ -261,6 +288,19 @@ export default function Recorder({
         );
       }
 
+      if (onPracticeScoreAction) {
+        if (!mounted.current) return;
+        if (wav.size > maxPracticeBytes) throw new SubmitError("체험 녹음은 2분 이내로 준비해 주세요.");
+        if (wav.size < 16044) throw new SubmitError("녹음이 너무 짧아요. 다시 읽어 주세요.");
+        setPhase("evaluating");
+        await onPracticeScoreAction(wav);
+        chunksRef.current = [];
+        blobRef.current = null;
+        mediaRecorderRef.current = null;
+        setAudioUrl(null);
+        setPhase("done");
+        return;
+      }
       // 1) 1회용 업로드 URL 발급
       const { path, token } = (await withRetry("업로드 URL 발급", () =>
         postJson("/api/student/upload-url", { assignmentId })
@@ -310,6 +350,7 @@ export default function Recorder({
     }
   }
 
+  if (phase === "done" && onPracticeScoreAction) return null;
   if (phase === "done") {
     return (
       <div className="rounded-2xl bg-green-50 p-6 text-center">
@@ -356,7 +397,7 @@ export default function Recorder({
       {phase === "error" && audioUrl && (
         <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-3">
           <p className="text-xs font-medium text-amber-700">
-            녹음은 그대로 있어요. 다시 녹음하지 말고 아래 버튼을 눌러 주세요.
+            {onPracticeScoreAction ? "이 화면에서 다시 채점하거나 처음부터 녹음할 수 있어요." : "녹음은 그대로 있어요. 다시 녹음하지 말고 아래 버튼을 눌러 주세요."}
           </p>
           <audio src={audioUrl} controls className="w-full" />
           <button
@@ -397,6 +438,7 @@ export default function Recorder({
           <p className="text-center text-xs text-slate-400">
             미리 녹음해 둔 파일(mp3·m4a·wav 등)을 선택해 제출할 수 있어요.
           </p>
+          {practiceAudio && <button type="button" onClick={loadPracticeAudio} className="w-full min-h-11 text-sm font-semibold text-brand underline">예시 음성으로 채점해 보기</button>}
         </div>
       )}
 
@@ -408,9 +450,9 @@ export default function Recorder({
           >
             ⏹ 녹음 중지 · {mmss(elapsed)}
           </button>
-          {elapsed >= WARN_AT_SEC && (
+          {elapsed >= limit - 30 && (
             <p className="rounded-lg bg-amber-50 px-3 py-2 text-center text-xs text-amber-700">
-              ⏱️ {mmss(MAX_RECORD_SEC - elapsed)} 뒤에 녹음이 자동으로 멈춰요.
+              ⏱️ {mmss(limit - elapsed)} 뒤에 녹음이 자동으로 멈춰요.
               다 읽었으면 중지를 눌러 주세요.
             </p>
           )}
@@ -449,7 +491,7 @@ export default function Recorder({
               onClick={submit}
               className="flex-1 rounded-xl bg-brand py-3 font-semibold text-white hover:bg-brand-dark"
             >
-              제출하기
+              {onPracticeScoreAction ? "연습 채점하기" : "제출하기"}
             </button>
           </div>
         </div>
@@ -460,7 +502,7 @@ export default function Recorder({
           disabled
           className="w-full rounded-2xl bg-brand/70 py-5 text-lg font-semibold text-white"
         >
-          제출 중...
+          {onPracticeScoreAction ? "음성 준비 중…" : "제출 중..."}
         </button>
       )}
 
@@ -470,7 +512,7 @@ export default function Recorder({
             🎧 AI가 발음을 채점하고 있어요…
           </div>
           <p className="mt-1 text-sm text-slate-500">
-            10~20초 정도 걸려요. 잠깐만 기다려 주세요!
+            {onPracticeScoreAction ? "이 화면에서 잠시 기다려 주세요." : "10~20초 정도 걸려요. 잠깐만 기다려 주세요!"}
           </p>
         </div>
       )}

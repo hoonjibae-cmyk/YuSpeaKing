@@ -1,7 +1,6 @@
 import "server-only";
 import { createAdminClient } from "../supabase/admin";
-import { assessPronunciation } from "./pronunciation";
-import { assessPronunciationOpenAI } from "./pronunciation-openai";
+import { assessSpeech } from "./assess-speech";
 import type { AzureScores } from "../types";
 import { generateFeedback } from "./feedback";
 
@@ -68,27 +67,6 @@ export async function regenerateFeedback(submissionId: string): Promise<void> {
     .eq("id", submissionId);
 }
 
-// 평가 엔진 선택: Azure 가 있으면 정밀 발음평가, 없거나 실패하면 OpenAI(Whisper) 대체.
-//
-// 키가 없을 때뿐 아니라 '키는 있는데 호출이 실패하는' 경우(구독 만료·한도 초과·
-// 장애)에도 대체 엔진으로 넘어간다. 그렇지 않으면 Azure 문제 하나로 채점이 전면
-// 중단된다.
-async function assessSpeech(
-  wav: Buffer,
-  referenceText: string,
-): Promise<AzureScores> {
-  const hasAzure =
-    !!process.env.AZURE_SPEECH_KEY && !!process.env.AZURE_SPEECH_REGION;
-  if (!hasAzure) return assessPronunciationOpenAI(wav, referenceText);
-
-  try {
-    return await assessPronunciation(wav, referenceText);
-  } catch (e) {
-    console.error("[평가] Azure 발음평가 실패 → OpenAI 대체 평가로 전환:", e);
-    return await assessPronunciationOpenAI(wav, referenceText);
-  }
-}
-
 // 제출된 녹음 1건을 평가: Azure 발음평가 → Claude 2단 피드백 → DB 업데이트.
 // 실패해도 예외를 던지지 않고 submission.status='error' 로 기록한다.
 export async function evaluateSubmission(submissionId: string): Promise<void> {
@@ -127,7 +105,7 @@ export async function evaluateSubmission(submissionId: string): Promise<void> {
     const audioSeconds = Math.max(0, (wav.length - 44) / 32000);
 
     // 2) 발음평가 (Azure 우선, 없으면 OpenAI Whisper 대체)
-    const scores = await assessSpeech(wav, assignment.passage_text);
+    const { scores } = await assessSpeech(wav, assignment.passage_text);
 
     // 3) 점수를 먼저 확정 저장한다.
     //    긴 녹음은 피드백 생성까지 가기 전에 함수 실행시간이 끝날 수 있는데,

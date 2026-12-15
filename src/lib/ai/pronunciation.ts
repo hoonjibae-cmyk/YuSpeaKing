@@ -25,7 +25,8 @@ type Segment = {
 // 뒷문장이 누락 처리되는 문제가 있었음)
 export async function assessPronunciation(
   wav: Buffer,
-  referenceText: string
+  referenceText: string,
+  trackUsage = true
 ): Promise<AzureScores> {
   const key = process.env.AZURE_SPEECH_KEY;
   const region = process.env.AZURE_SPEECH_REGION;
@@ -35,7 +36,7 @@ export async function assessPronunciation(
 
   // 16kHz mono 16-bit WAV: (전체 - 44바이트 헤더) / (16000*2) = 초
   const audioSeconds = Math.max(0, (wav.length - 44) / (16000 * 2));
-  await logUsage("azure", { model: "pronunciation-assessment", audioSeconds });
+  if (trackUsage) await logUsage("azure", { model: "pronunciation-assessment", audioSeconds });
 
   const speechConfig = sdk.SpeechConfig.fromSubscription(key, region);
   speechConfig.speechRecognitionLanguage = "en-US";

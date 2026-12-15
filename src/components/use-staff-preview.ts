@@ -7,6 +7,7 @@ export type PreviewState<T> = {
   entry: "list" | "study" | "test";
   today: string;
   completed: Record<string, boolean>;
+  canAssess?: boolean;
   programs: string[];
   assignment: T | null;
 };

@@ -21,9 +21,9 @@ export default function TeacherManualPage() {
         유스피킹은 학생이 <b>영어 지문을 읽고 녹음해 제출</b>하면 AI가 발음을
         채점하고, 선생님은 <b>제출 현황과 상세 리포트를 확인</b>하는 앱입니다.
         <br />
-        <a className="underline" href="https://learning.yussam.com/teacher/student-preview">학생 화면 미리보기</a>에서 유스피킹을 선택해 듣기와 녹음을 체험해 보세요.
+        <a className="underline" href="https://learning.yussam.com/teacher/student-preview">학생 화면 미리보기</a>에서 유스피킹을 선택해 10문장 지문을 듣고 직접 녹음해 보세요.
         매일 러닝의 반별 과제에서 ‘학생 화면으로 보기’를 누르면 공개한 지문으로 연습할 수 있습니다.
-        연습 녹음은 업로드하거나 AI로 채점하지 않습니다.
+        ‘연습 채점하기’를 누르면 최대 2분의 음성을 분석해 종합 점수와 단어별 피드백을 보여 줍니다. 마이크가 없으면 ‘예시 음성으로 채점해 보기’를 선택하세요. 연습 녹음과 결과는 저장하지 않습니다. 리포트는 가상 학생 예시입니다.
         선생님이 일일이 녹음을 듣고 채점하던 과정을 자동화합니다.
       </p>
 

@@ -77,10 +77,21 @@ export default function Recorder({
   const chunksRef = useRef<Blob[]>([]);
   const blobRef = useRef<Blob | null>(null);
 
+  const mounted = useRef(false);
+  const requesting = useRef(false);
+
   async function startRecording() {
+    if (requesting.current || mediaRecorderRef.current?.state === "recording") return;
+    requesting.current = true;
+    let acquired: MediaStream | undefined;
     setError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      acquired = stream;
+      if (!mounted.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
       const mr = new MediaRecorder(stream);
       chunksRef.current = [];
       mr.ondataavailable = (e) => {
@@ -116,17 +127,26 @@ export default function Recorder({
         const nav = navigator as Navigator & {
           wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> };
         };
-        wakeLockRef.current = (await nav.wakeLock?.request("screen")) ?? null;
+        const lock = (await nav.wakeLock?.request("screen")) ?? null;
+        if (!mounted.current || mr.state !== "recording") {
+          await lock?.release().catch(() => {});
+          return;
+        }
+        wakeLockRef.current = lock;
       } catch {
         wakeLockRef.current = null;
       }
 
+      if (!mounted.current || mr.state !== "recording") return;
       setElapsed(0);
       tickRef.current = setInterval(() => setElapsed((v) => v + 1), 1000);
       setPhase("recording");
     } catch {
+      acquired?.getTracks().forEach(track => track.stop());
       setError("마이크를 사용할 수 없어요. 브라우저 권한을 확인해 주세요.");
       setPhase("error");
+    } finally {
+      requesting.current = false;
     }
   }
 
@@ -139,13 +159,24 @@ export default function Recorder({
     if (phase === "recording" && elapsed >= MAX_RECORD_SEC) stopRecording();
   }, [phase, elapsed]);
 
-  // 화면을 벗어날 때 타이머 정리
-  useEffect(
-    () => () => {
+  // 과제 목록으로 돌아가거나 연습을 종료하면 녹음 장치를 즉시 해제한다.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       if (tickRef.current) clearInterval(tickRef.current);
-    },
-    []
-  );
+      const recorder = mediaRecorderRef.current;
+      if (recorder) {
+        recorder.onstop = recorder.ondataavailable = null;
+        if (recorder.state !== "inactive") recorder.stop();
+        recorder.stream.getTracks().forEach(track => track.stop());
+      }
+      wakeLockRef.current?.release().catch(() => {});
+    };
+  }, []);
+  useEffect(() => () => {
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+  }, [audioUrl]);
 
   function onFilePick(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
